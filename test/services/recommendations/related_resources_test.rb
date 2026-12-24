@@ -105,6 +105,25 @@ class Recommendations::RelatedResourcesTest < ActiveSupport::TestCase
     assert_includes recommendations.first.reasons.fetch(:kinds), "同じMCP"
   end
 
+  test "loads full records only for the returned recommendations" do
+    current = publish_resource(slug: "current-light", title: "Current Light", kind: :mcp, tags: [ "ruby" ])
+    6.times do |index|
+      publish_resource(slug: "candidate-light-#{index}", title: "Candidate Light #{index}", kind: :mcp, tags: [ "ruby" ])
+    end
+    loaded = Hash.new(0)
+    counter = ->(*, payload) { loaded[payload[:class_name]] += payload[:record_count] }
+
+    recommendations = ActiveSupport::Notifications.subscribed(counter, "instantiation.active_record") do
+      Recommendations::RelatedResources.call(resource: Resource.find(current.id), limit: 2)
+        .each { |recommendation| recommendation.resource.current_revision.title }
+    end
+
+    assert_equal 2, recommendations.size
+    assert_equal 2, loaded["ResourceRevision"]
+    assert_equal 3, loaded["Resource"] # the current resource and the two returned
+    assert_equal 0, loaded["ControlledResourceTag"]
+  end
+
   private
 
   def publish_resource(slug:, title:, kind:, categories: [], tags: [], legacy_category: nil, legacy_tags: [], popularity_score: 0.0)
